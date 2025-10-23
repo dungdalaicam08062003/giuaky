@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>ESP32 · Biểu đồ nhiệt độ & độ ẩm (Realtime)</title>
 
-    <!-- Firebase SDK (v8 dễ dùng) -->
+    <!-- Firebase SDK -->
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
 
@@ -118,11 +118,11 @@
           animation: false,
           scales: {
             x: {
-              type: "category",
-              time: {
-                title: { display: true, text: "Lần đo" },
+              title: { display: true, text: "Thời gian (dd/mm/yyyy HH:MM:ss)" },
+              ticks: {
+                autoSkip: true,
+                maxTicksLimit: 10,
               },
-              title: { display: true, text: "Thời gian" },
             },
             y: {
               title: { display: true, text: "Giá trị đo" },
@@ -138,14 +138,26 @@
       /* ===========================
          HÀM CẬP NHẬT BIỂU ĐỒ
       =========================== */
-      function pushData(timestampMs, temperature, humidity) {
+      function pushData(key, temperature, humidity, timestampStr = null) {
         document.getElementById("currentTemp").textContent =
           temperature + " °C";
         document.getElementById("currentHum").textContent = humidity + " %";
 
-        const dt = new Date(Number(timestampMs));
+        // Nếu có timestamp chuỗi thì dùng, nếu không thì chuyển từ key
+        let labelText = timestampStr;
+        if (!labelText) {
+          const dt = new Date(Number(key));
+          labelText = dt.toLocaleString("vi-VN", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          });
+        }
 
-        labels.push(dt);
+        labels.push(labelText);
         tempData.push(temperature);
         humData.push(humidity);
 
@@ -171,19 +183,18 @@
           const data = snapshot.val();
           if (data) {
             const entries = Object.keys(data)
-              .map((k) => ({ t: Number(k), v: data[k] }))
-              .sort((a, b) => a.t - b.t);
+              .map((k) => ({ k, v: data[k] }))
+              .sort((a, b) => Number(a.k) - Number(b.k));
             entries.forEach((e) =>
-              pushData(e.t, e.v.temperature, e.v.humidity)
+              pushData(e.k, e.v.temperature, e.v.humidity, e.v.timestamp)
             );
           }
         });
 
       // Lắng nghe realtime
-      ref.limitToLast(MAX_POINTS).on("child_added", (snapshot) => {
-        const key = snapshot.key;
+      ref.limitToLast(1).on("child_added", (snapshot) => {
         const val = snapshot.val();
-        pushData(key, val.temperature, val.humidity);
+        pushData(snapshot.key, val.temperature, val.humidity, val.timestamp);
       });
     </script>
   </body>
