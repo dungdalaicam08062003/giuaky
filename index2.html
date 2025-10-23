@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>ESP32 · Biểu đồ nhiệt độ & độ ẩm (Realtime)</title>
+
+    <!-- Firebase SDK (v8 dễ dùng) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 24px;
+        background: #f7f9fc;
+        color: #222;
+      }
+      h1 {
+        text-align: center;
+        margin-bottom: 10px;
+      }
+      .wrap {
+        max-width: 2000px;
+        margin: 0 auto;
+      }
+      .cards {
+        display: flex;
+        gap: 16px;
+        justify-content: center;
+        margin-bottom: 20px;
+      }
+      .card {
+        background: #fff;
+        padding: 14px 22px;
+        border-radius: 10px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+      }
+      canvas {
+        background: white;
+        border-radius: 8px;
+        padding: 10px;
+      }
+      .legend {
+        text-align: center;
+        margin-top: 8px;
+        color: #555;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="wrap">
+      <h1>ESP32 IoT · Biểu đồ Nhiệt độ & Độ ẩm (Realtime)</h1>
+
+      <div class="cards">
+        <div class="card">
+          🌡️ Nhiệt độ: <strong id="currentTemp">-- °C</strong>
+        </div>
+        <div class="card">💧 Độ ẩm: <strong id="currentHum">-- %</strong></div>
+      </div>
+
+      <canvas id="chartCanvas" width="850" height="400"></canvas>
+      <div class="legend">
+        Biểu đồ hiển thị <strong>15</strong> giá trị gần nhất.
+      </div>
+    </div>
+
+    <script>
+      /* ===========================
+         CẤU HÌNH FIREBASE
+      =========================== */
+      var firebaseConfig = {
+        databaseURL:
+          "https://p32dht11-default-rtdb.asia-southeast1.firebasedatabase.app/",
+      };
+      firebase.initializeApp(firebaseConfig);
+      var db = firebase.database();
+
+      /* ===========================
+         CẤU HÌNH BIỂU ĐỒ
+      =========================== */
+      const MAX_POINTS = 50;
+      let labels = [];
+      let tempData = [];
+      let humData = [];
+
+      const ctx = document.getElementById("chartCanvas").getContext("2d");
+      const chart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: labels,
+          datasets: [
+            {
+              label: "Nhiệt độ (°C)",
+              data: tempData,
+              tension: 0.2,
+              borderWidth: 2,
+              pointRadius: 2,
+              fill: false,
+              borderColor: "rgb(255,99,71)",
+            },
+            {
+              label: "Độ ẩm (%)",
+              data: humData,
+              tension: 0.2,
+              borderWidth: 2,
+              pointRadius: 2,
+              fill: false,
+              borderColor: "rgb(54,162,235)",
+            },
+          ],
+        },
+        options: {
+          animation: false,
+          scales: {
+            x: {
+              type: "category",
+              time: {
+                title: { display: true, text: "Lần đo" },
+              },
+              title: { display: true, text: "Thời gian" },
+            },
+            y: {
+              title: { display: true, text: "Giá trị đo" },
+              suggestedMin: 0,
+            },
+          },
+          plugins: {
+            legend: { display: true },
+          },
+        },
+      });
+
+      /* ===========================
+         HÀM CẬP NHẬT BIỂU ĐỒ
+      =========================== */
+      function pushData(timestampMs, temperature, humidity) {
+        document.getElementById("currentTemp").textContent =
+          temperature + " °C";
+        document.getElementById("currentHum").textContent = humidity + " %";
+
+        const dt = new Date(Number(timestampMs));
+
+        labels.push(dt);
+        tempData.push(temperature);
+        humData.push(humidity);
+
+        if (labels.length > MAX_POINTS) {
+          labels.shift();
+          tempData.shift();
+          humData.shift();
+        }
+
+        chart.update("none");
+      }
+
+      /* ===========================
+         LẮNG NGHE DỮ LIỆU FIREBASE
+      =========================== */
+      const ref = db.ref("sensor_history");
+
+      // Lấy dữ liệu ban đầu
+      ref
+        .limitToLast(MAX_POINTS)
+        .once("value")
+        .then((snapshot) => {
+          const data = snapshot.val();
+          if (data) {
+            const entries = Object.keys(data)
+              .map((k) => ({ t: Number(k), v: data[k] }))
+              .sort((a, b) => a.t - b.t);
+            entries.forEach((e) =>
+              pushData(e.t, e.v.temperature, e.v.humidity)
+            );
+          }
+        });
+
+      // Lắng nghe realtime
+      ref.limitToLast(MAX_POINTS).on("child_added", (snapshot) => {
+        const key = snapshot.key;
+        const val = snapshot.val();
+        pushData(key, val.temperature, val.humidity);
+      });
+    </script>
+  </body>
+</html>
